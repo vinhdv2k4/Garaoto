@@ -1,0 +1,16 @@
+{
+  "name": "gara-oto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hệ thống quản lý gara ô tô: sửa chữa, kho, công nợ, nhập/xuất Excel, phân quyền",
+  "scripts": {
+    "setup": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n server,client -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "reset-password": "npm --prefix server run reset-password --"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
