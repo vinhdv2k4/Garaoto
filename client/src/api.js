@@ -23,10 +23,28 @@ async function request(method, url, body) {
   return data;
 }
 
+// Loai xe nhan sua
+export const CAR_TYPES = ['Transit', 'Transit đời cao bánh đơn', 'Transit đời cao bánh kép', 'Solati', 'Xpander', 'Everest'];
+// Vat tu lap duoc cho moi loai xe
+export const SHARED = 'Dùng chung';
+// Vat tu lap duoc cho ca Transit doi cao banh don va banh kep (cung la loai xe cua cac phieu cu, truoc khi tach 2 loai)
+const TALL = 'Transit đời cao';
+// Loai xe gan cho vat tu trong Bang gia ban
+export const PART_TYPES = ['Transit', TALL, ...CAR_TYPES.slice(1), SHARED];
+export const partTypeLabel = (t) => (t === TALL ? `${TALL} (cả đơn và kép)` : t);
+/** Vat tu gan loai partType hop voi xe carType: 0 = dung xe, 1 = chung Transit doi cao, 2 = dung chung, 3 = chua chon loai, -1 = do cua xe khac */
+export const fitRank = (partType, carType) => {
+  if (partType === carType) return 0;
+  if (!partType) return 3;
+  if (partType === SHARED) return 2;
+  return (partType === TALL && carType.startsWith(TALL)) || (carType === TALL && partType.startsWith(TALL)) ? 1 : -1;
+};
+
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body),
   put: (url, body) => request('PUT', url, body),
+  patch: (url, body) => request('PATCH', url, body),
   del: (url) => request('DELETE', url),
 };
 
@@ -36,6 +54,26 @@ export const qs = (o) => {
   const s = p.toString();
   return s ? '?' + s : '';
 };
+
+/** Gui JSON (POST) va tai file tra ve (VD file Word sinh tu du lieu dang sua) */
+export async function downloadPost(url, body) {
+  const res = await fetch('/api' + url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => null);
+    throw new Error(d?.error || 'Không tạo được file');
+  }
+  const m = (res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = m ? decodeURIComponent(m[1]) : 'file';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 /** Tai file Excel tu API (kem token) */
 export async function download(url) {

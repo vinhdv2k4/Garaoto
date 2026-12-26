@@ -76,16 +76,17 @@ function writeTable(ws, { title, subtitle, columns, rows, totals }) {
 const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
 
 function partsSheet(wb) {
-  const rows = all('SELECT * FROM parts ORDER BY name');
-  writeTable(wb.addWorksheet('MÃ VT'), {
-    title: 'BẢNG MÃ PHỤ TÙNG',
+  const rows = all('SELECT * FROM parts ORDER BY kind DESC, name');
+  writeTable(wb.addWorksheet('BẢNG GIÁ BÁN'), {
+    title: 'BẢNG GIÁ BÁN PHỤ TÙNG, CÔNG THỢ',
     columns: [
       { header: 'STT', key: 'stt', width: 6, value: (_r, i) => i + 1 },
-      { header: 'MÃ VẬT TƯ', key: 'code', width: 18 },
-      { header: 'TÊN VẬT TƯ', key: 'name', width: 45 },
+      { header: 'MÃ', key: 'code', width: 18 },
+      { header: 'TÊN PHỤ TÙNG / CÔNG', key: 'name', width: 45 },
+      { header: 'LOẠI', key: 'kind', width: 11, value: (r) => (r.kind === 'labor' ? 'Công thợ' : 'Phụ tùng') },
+      { header: 'LOẠI XE', key: 'car_type', width: 12 },
       { header: 'ĐVT', key: 'unit', width: 8 },
-      { header: 'ĐƠN GIÁ', key: 'price', width: 14, fmt: MONEY },
-      { header: 'TỒN TỐI THIỂU', key: 'min_stock', width: 12, fmt: QTY },
+      { header: 'GIÁ BÁN', key: 'price', width: 14, fmt: MONEY },
       { header: 'GHI CHÚ', key: 'note', width: 25 },
     ],
     rows,
@@ -129,15 +130,13 @@ function inventorySheet(wb, from, to, q) {
       { header: 'MÃ VẬT TƯ', key: 'code', width: 18 },
       { header: 'TÊN VẬT TƯ', key: 'name', width: 45 },
       { header: 'ĐVT', key: 'unit', width: 8 },
-      { header: 'ĐƠN GIÁ', key: 'price', width: 14, fmt: MONEY },
       { header: 'TỒN ĐẦU KỲ', key: 'opening', width: 11, fmt: QTY },
       { header: 'NHẬP', key: 'qty_in', width: 10, fmt: QTY },
       { header: 'XUẤT', key: 'qty_out', width: 10, fmt: QTY },
       { header: 'TỒN CUỐI KỲ', key: 'closing', width: 11, fmt: QTY },
-      { header: 'GIÁ TRỊ TỒN', key: 'value', width: 16, fmt: MONEY },
     ],
     rows,
-    totals: { name: 'Cộng', qty_in: sum(rows, 'qty_in'), qty_out: sum(rows, 'qty_out'), value: sum(rows, 'value') },
+    totals: { name: 'Cộng', qty_in: sum(rows, 'qty_in'), qty_out: sum(rows, 'qty_out') },
   });
 }
 
@@ -295,6 +294,23 @@ export async function exportCash(from, to, method) {
     s.getCell(r0 + i, 4).value = v;
     s.getCell(r0 + i, 4).numFmt = MONEY;
     s.getCell(r0 + i, 4).font = { bold: true };
+  });
+  return wb.xlsx.writeBuffer();
+}
+
+/** Da ban: moi mon, moi gia ban 1 dong (khong co thanh tien). rows: [{ name, price, qty }] theo dung thu tu dang xem */
+export async function salesWorkbook(rows, label) {
+  const wb = new ExcelJS.Workbook();
+  writeTable(wb.addWorksheet('ĐÃ BÁN'), {
+    title: 'CÁC MÓN ĐÃ BÁN',
+    subtitle: label || ' ',
+    columns: [
+      { header: 'STT', key: 'stt', width: 6, value: (_r, i) => i + 1 },
+      { header: 'TÊN MÓN', key: 'name', width: 55 },
+      { header: 'GIÁ BÁN 1 CÁI', key: 'price', width: 16, fmt: MONEY },
+      { header: 'SỐ LƯỢNG', key: 'qty', width: 12, fmt: QTY },
+    ],
+    rows,
   });
   return wb.xlsx.writeBuffer();
 }

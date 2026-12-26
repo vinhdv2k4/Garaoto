@@ -6,7 +6,6 @@ import { ROLE_NAMES } from './api.js';
 import Icon from './components/Icon.jsx';
 import Brand from './components/Brand.jsx';
 import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
 import Repairs from './pages/Repairs.jsx';
 import RepairDetail from './pages/RepairDetail.jsx';
 import Parts from './pages/Parts.jsx';
@@ -22,21 +21,24 @@ import Cash from './pages/Cash.jsx';
 import CashVoucher from './pages/CashVoucher.jsx';
 import Invoice from './pages/Invoice.jsx';
 import Settings from './pages/Settings.jsx';
+import Acceptance from './pages/Acceptance.jsx';
+import Books from './pages/Books.jsx';
+import Sales from './pages/Sales.jsx';
+import Slips from './pages/Slips.jsx';
 
 const ALL = ['owner', 'accountant', 'staff'];
 const MGR = ['owner', 'accountant'];
 
 const MENU = [
-  { to: '/', label: 'Tổng quan', icon: 'dashboard', roles: ALL, end: true },
   { to: '/repairs', label: 'Phiếu sửa chữa', icon: 'wrench', roles: ALL },
-  { to: '/parts', label: 'Vật tư / Phụ tùng', icon: 'box', roles: ALL },
-  { to: '/inventory', label: 'Tồn kho', icon: 'tag', roles: ALL },
+  { to: '/parts', label: 'Bảng giá bán', icon: 'tag', roles: ALL },
+  { to: '/inventory', label: 'Tồn kho', icon: 'box', roles: ALL },
   { to: '/stock-in', label: 'Nhập kho', icon: 'in', roles: MGR },
-  { to: '/stock-out', label: 'Xuất kho', icon: 'out', roles: MGR },
   { to: '/partners', label: 'Khách hàng / NCC', icon: 'users', roles: ALL },
-  { to: '/cash', label: 'Thu chi (sổ quỹ)', icon: 'money', roles: MGR },
-  { to: '/ledger', label: 'Công nợ', icon: 'wallet', roles: MGR },
-  { to: '/excel', label: 'Nhập / Xuất Excel', icon: 'sheet', roles: MGR },
+  { to: '/acceptance', label: 'Đọc hóa đơn PDF', icon: 'receipt', roles: MGR },
+  { to: '/slips', label: 'Tổng hợp từ ảnh', icon: 'copy', roles: MGR },
+  { to: '/books', label: 'Sổ sách tồn kho', icon: 'sheet', roles: MGR },
+  { to: '/sales', label: 'Đã bán', icon: 'money', roles: MGR },
   { to: '/users', label: 'Nhân viên', icon: 'staff', roles: ['owner'] },
   { to: '/settings', label: 'Thông tin gara', icon: 'settings', roles: ['owner'] },
 ];
@@ -109,7 +111,7 @@ export default function App() {
       <main className="main">
         <button className="btn ghost burger" onClick={() => setMenuOpen((x) => !x)}><Icon name="menu" /></button>
         <Routes>
-          {r('/', <Dashboard />)}
+          <Route path="/" element={<Navigate to="/repairs" replace />} />
           {r('/repairs', <Repairs />)}
           {r('/repairs/:id', <RepairDetail />)}
           {r('/repairs/:id/invoice', <Invoice />)}
@@ -123,6 +125,10 @@ export default function App() {
           {r('/ledger', <Ledger />, MGR)}
           {r('/ledger/:id', <LedgerDetail />, MGR)}
           {r('/excel', <ExcelCenter />, MGR)}
+          {r('/acceptance', <Acceptance />, MGR)}
+          {r('/books', <Books />, MGR)}
+          {r('/sales', <Sales />, MGR)}
+          {r('/slips', <Slips />, MGR)}
           {r('/users', <Users />, ['owner'])}
           {r('/password', <ChangePassword />)}
           {r('/settings', <Settings />, ['owner'])}

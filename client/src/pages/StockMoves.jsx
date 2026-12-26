@@ -18,7 +18,7 @@ function MoveForm({ type, move, onClose, onSaved }) {
     ? [{ part_id: move.part_id, qty: move.qty, unit_price: move.unit_price, vat_rate: move.vat_rate }]
     : [newLine()]);
 
-  const partOptions = (parts.data || []).map((p) => ({ value: p.id, label: p.name, sub: `${p.code} · Tồn ${fmtQty(p.stock)} · Giá ${fmt(p.price)}` }));
+  const partOptions = (parts.data || []).filter((p) => p.kind !== 'labor').map((p) => ({ value: p.id, label: p.car_type ? `${p.name} (${p.car_type})` : p.name, sub: `${p.code}${p.stock === null ? '' : ` · Tồn ${fmtQty(p.stock)}`} · Giá bán ${fmt(p.price)}` }));
   const partnerOptions = (partners.data || []).map((p) => ({ value: p.id, label: p.name, sub: p.phone }));
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + l.qty * l.unit_price * (1 + l.vat_rate / 100), 0);
@@ -52,7 +52,7 @@ function MoveForm({ type, move, onClose, onSaved }) {
           )}
         </div>
         <table className="tbl items">
-          <thead><tr><th>Vật tư</th><th className="r" style={{ width: 90 }}>SL</th><th className="r" style={{ width: 130 }}>Đơn giá</th><th className="r" style={{ width: 80 }}>VAT %</th><th className="r" style={{ width: 130 }}>Tổng tiền</th>{!move && <th style={{ width: 40 }} />}</tr></thead>
+          <thead><tr><th>Vật tư</th><th className="r" style={{ width: 90 }}>SL</th><th className="r" style={{ width: 130 }}>{isIn ? 'Giá mua vào' : 'Giá bán'}</th><th className="r" style={{ width: 80 }}>VAT %</th><th className="r" style={{ width: 130 }}>Tổng tiền</th>{!move && <th style={{ width: 40 }} />}</tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
@@ -60,7 +60,8 @@ function MoveForm({ type, move, onClose, onSaved }) {
                   <SearchSelect options={partOptions} value={l.part_id} placeholder="Tìm vật tư theo tên hoặc mã..."
                     onChange={(v) => {
                       const p = parts.data.find((x) => x.id === v);
-                      setLine(i, { part_id: v, unit_price: l.unit_price || p?.price || 0 });
+                      // Nhap kho: gia mua vao phai tu go, khong lay gia ban
+                      setLine(i, { part_id: v, unit_price: l.unit_price || (isIn ? 0 : p?.price) || 0 });
                     }} />
                 </td>
                 <td><input type="number" className="r" min="0" step="any" value={l.qty} onChange={(e) => setLine(i, { qty: Number(e.target.value) })} /></td>

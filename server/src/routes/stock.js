@@ -26,16 +26,16 @@ export function listMoves({ type, from, to, q = '', partner_id }) {
   );
 }
 
-/** Bao cao ton kho: ton dau ky, nhap, xuat, ton cuoi theo khoang ngay */
+/** Bao cao ton kho (chi hang da tung nhap kho): ton dau ky, nhap, xuat, ton cuoi theo khoang ngay */
 export function inventory({ from, to, q = '' }) {
   const like = `%${q}%`;
   return all(
-    `SELECT p.id, p.code, p.name, p.unit, p.price, p.min_stock,
+    `SELECT p.id, p.code, p.name, p.unit, p.price, p.min_stock, p.price_ref,
        COALESCE(SUM(CASE WHEN m.move_date < ? THEN (CASE WHEN m.type='IN' THEN m.qty ELSE -m.qty END) END), 0) AS opening,
        COALESCE(SUM(CASE WHEN m.type='IN'  AND m.move_date BETWEEN ? AND ? THEN m.qty END), 0) AS qty_in,
        COALESCE(SUM(CASE WHEN m.type='OUT' AND m.move_date BETWEEN ? AND ? THEN m.qty END), 0) AS qty_out
-     FROM parts p LEFT JOIN stock_moves m ON m.part_id = p.id AND m.move_date <= ?
-     WHERE p.code LIKE ? OR p.name LIKE ?
+     FROM parts p LEFT JOIN real_stock m ON m.part_id = p.id AND m.move_date <= ?
+     WHERE p.kind = 'part' AND p.id IN (SELECT part_id FROM real_stock) AND (p.code LIKE ? OR p.name LIKE ?)
      GROUP BY p.id ORDER BY p.name`,
     from, from, to, from, to, to, like, like,
   ).map((r) => {
@@ -67,7 +67,7 @@ stockRouter.get('/inventory', (req, res) => {
 });
 
 function moveBody(b) {
-  const part = get('SELECT id FROM parts WHERE id = ?', idParam(b.part_id));
+  const part = get("SELECT id FROM parts WHERE id = ? AND kind = 'part'", idParam(b.part_id));
   if (!part) throw new HttpError(400, 'Vật tư không tồn tại');
   return {
     move_date: isoDate(b.move_date) || today(),

@@ -16,7 +16,7 @@ const TABS = [
 ];
 
 // Moi vai tro mo trang se thay ngay viec cua minh
-const DEFAULT_TAB = { owner: 'pending', accountant: 'approved', staff: '' };
+const DEFAULT_TAB = { owner: '', accountant: '', staff: '' };
 
 export default function Repairs() {
   const nav = useNavigate();
@@ -77,13 +77,6 @@ export default function Repairs() {
                   <td className="r money">{fmt(r.total)}đ</td>
                   <td>
                     <span className={`badge st-${r.status}`}>{STATUS_NAMES[r.status]}</span>
-                    {r.status === 'done' && user.role !== 'staff' && r.total > 0 && (
-                      <div className="sub-line">
-                        {r.total - r.paid <= 0.5 ? <span className="pos-text">Đã thanh toán</span>
-                          : r.paid > 0 ? <span className="warn-text">Còn nợ {fmt(r.total - r.paid)}đ</span>
-                            : <span className="neg-text">Chưa thanh toán</span>}
-                      </div>
-                    )}
                   </td>
                   <td className="r">
                     <button className="btn stack" onClick={() => nav(`/repairs/${r.id}`)}><span>Chi tiết /</span><span>Xử lý</span></button>

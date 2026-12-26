@@ -34,7 +34,7 @@ export default function Invoice() {
         </div>
       </div>
       {inv.status !== 'done' && (
-        <div className="alert warn no-print">Phiếu chưa hoàn thành (chưa xuất kho). Hóa đơn này chỉ là <b>báo giá tạm tính</b>.</div>
+        <div className="alert warn no-print">Phiếu chưa hoàn thành. Hóa đơn này chỉ là <b>báo giá tạm tính</b>.</div>
       )}
 
       <div className="paper invoice">
@@ -51,7 +51,7 @@ export default function Invoice() {
         {d && <div className="doc-date">Ngày {dd} tháng {m} năm {y}</div>}
 
         <div className="doc-info">
-          <div><span>Khách hàng:</span> <b>{inv.customer?.name}</b></div>
+          <div><span>Khách hàng:</span> <b>{inv.walk_in ? '' : inv.customer?.name}</b></div>
           {inv.customer?.phone && <div><span>Điện thoại:</span> {inv.customer.phone}</div>}
           {inv.customer?.address && <div className="wide"><span>Địa chỉ:</span> {inv.customer.address}</div>}
           {inv.plate && <div><span>Biển số:</span> <b>{inv.plate}</b></div>}
@@ -85,7 +85,9 @@ export default function Invoice() {
             ))}
           </tbody>
           <tfoot>
-            <tr><td colSpan={5} className="r">TỔNG CỘNG</td><td className="r">{fmt(inv.total)}</td></tr>
+            {inv.vat_rate > 0 && <tr className="thin"><td colSpan={5} className="r">Cộng tiền hàng</td><td className="r">{fmt(inv.subtotal)}</td></tr>}
+            {inv.vat_rate > 0 && <tr className="thin"><td colSpan={5} className="r">Thuế GTGT {inv.vat_rate}%</td><td className="r">{fmt(inv.vat)}</td></tr>}
+            <tr><td colSpan={5} className="r">{inv.vat_rate > 0 ? 'TỔNG TIỀN THANH TOÁN' : 'TỔNG CỘNG'}</td><td className="r">{fmt(inv.total)}</td></tr>
             {inv.paid > 0 && <tr className="thin"><td colSpan={5} className="r">Đã thanh toán</td><td className="r">{fmt(inv.paid)}</td></tr>}
             {inv.paid > 0 && <tr><td colSpan={5} className="r">CÒN PHẢI THANH TOÁN</td><td className="r">{fmt(inv.remaining)}</td></tr>}
           </tfoot>

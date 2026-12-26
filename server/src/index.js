@@ -11,6 +11,10 @@ import { excelRouter } from './routes/excel.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { cashRouter } from './routes/cash.js';
 import { settingsRouter } from './routes/settings.js';
+import { fleetRouter, mechanicsRouter } from './routes/fleet.js';
+import { docsRouter } from './routes/docs.js';
+import { booksRouter } from './routes/books.js';
+import { slipsRouter } from './routes/slips.js';
 
 seedUsers();
 
@@ -29,6 +33,11 @@ app.use('/api/excel', excelRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/cash', cashRouter);
 app.use('/api/settings', settingsRouter);
+app.use('/api/mechanics', mechanicsRouter);
+app.use('/api/fleet', fleetRouter);
+app.use('/api/docs', docsRouter);
+app.use('/api/books', booksRouter);
+app.use('/api/slips', slipsRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API' }));
 
 // Phuc vu giao dien React da build (client/dist)

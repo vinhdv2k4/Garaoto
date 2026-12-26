@@ -67,6 +67,54 @@ function UserForm({ u, onClose, onSaved }) {
   );
 }
 
+/** Danh sach tho sua chua: chi la ten de chon "Tho phu trach" tren phieu, khong co tai khoan dang nhap */
+function Mechanics() {
+  const { data, error, reload } = useFetch('/mechanics?all=1');
+  const [name, setName] = useState('');
+  const [run, busy] = useAction();
+  const add = async (e) => {
+    e.preventDefault();
+    await run(() => api.post('/mechanics', { name }), `Đã thêm thợ ${name}`);
+    setName('');
+    reload();
+  };
+  const rename = async (m) => {
+    const n = prompt('Tên thợ', m.name);
+    if (!n || n.trim() === m.name) return;
+    await run(() => api.put(`/mechanics/${m.id}`, { name: n }), 'Đã đổi tên');
+    reload();
+  };
+  const toggle = async (m) => {
+    await run(() => api.put(`/mechanics/${m.id}`, { active: !m.active }), m.active ? 'Đã ẩn thợ khỏi danh sách chọn' : 'Đã hiện lại');
+    reload();
+  };
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-head">
+        <div>
+          <h3>Thợ sửa chữa</h3>
+          <div className="card-sub">Tên thợ để chọn ở ô “Thợ phụ trách” trên phiếu sửa chữa. Thợ không cần tài khoản đăng nhập.</div>
+        </div>
+      </div>
+      <form className="toolbar" onSubmit={add} style={{ marginTop: 10 }}>
+        <input placeholder="Tên thợ mới..." value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+        <button className="btn primary" disabled={busy || !name.trim()}>+ Thêm thợ</button>
+      </form>
+      {!data ? <Loading error={error} /> : !data.length ? <div className="muted">Chưa có thợ nào</div> : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          {data.map((m) => (
+            <span key={m.id} className={`badge ${m.active ? 'role-staff' : ''}`} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', padding: '6px 10px', opacity: m.active ? 1 : 0.55 }}>
+              <b>{m.name}</b>{!m.active && ' (đã ẩn)'}
+              <button type="button" className="btn ghost sm" onClick={() => rename(m)} title="Đổi tên">Sửa</button>
+              <button type="button" className="btn ghost sm" onClick={() => toggle(m)}>{m.active ? 'Ẩn' : 'Hiện'}</button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Users() {
   const { user } = useAuth();
   const { data, error, reload } = useFetch('/users');
@@ -100,9 +148,10 @@ export default function Users() {
         <button className="btn primary" onClick={() => setEdit({})}>+ Thêm nhân viên</button>
       </div>
       <div className="card hint">
-        <b>Chủ gara</b>: toàn quyền, duyệt phiếu sửa chữa, quản lý nhân viên. <b>Kế toán</b>: kiểm tồn & xuất kho cho phiếu đã duyệt, kho, công nợ, nhập/xuất Excel.
-        <b> Thợ</b>: tiếp nhận xe, tick chọn phụ tùng và gửi phiếu cho chủ duyệt, xem vật tư & tồn kho (không xem công nợ, giá trị kho). Quy trình phiếu: Thợ gửi duyệt → Chủ gara duyệt → Kế toán kiểm tồn & xuất kho.
+        <b>Chủ gara</b>: toàn quyền, tự lập và hoàn tất phiếu sửa chữa, quản lý nhân viên. <b>Kế toán</b>: lập/hoàn tất phiếu, kho, xuất Excel.
+        <b> Tài khoản Thợ</b> (nếu cần đăng nhập): tiếp nhận xe, chọn phụ tùng và gửi phiếu cho chủ gara, xem bảng giá bán & tồn kho.
       </div>
+      <Mechanics />
       {reqs.data?.length > 0 && (
         <div className="card flush reset-reqs">
           <div className="card-head pad">

@@ -11,39 +11,59 @@ partsRouter.get('/', (req, res) => {
   const q = `%${str(req.query.q, 'Từ khóa')}%`;
   res.json(all(
     `SELECT p.*,
-       COALESCE((SELECT SUM(CASE WHEN type='IN' THEN qty ELSE -qty END) FROM stock_moves WHERE part_id = p.id), 0) AS stock
+       (SELECT SUM(CASE WHEN type='IN' THEN qty ELSE -qty END) FROM real_stock WHERE part_id = p.id) AS stock
      FROM parts p
      WHERE p.code LIKE ? OR p.name LIKE ?
-     ORDER BY p.name LIMIT 2000`, q, q,
+     ORDER BY p.name COLLATE NOCASE, p.price LIMIT 5000`, q, q,
   ));
 });
 
-function partBody(b) {
+/** Ma tiep theo khi de trong: cong tho CT0001..., phu tung GB0001... */
+function nextCode(kind) {
+  const prefix = kind === 'labor' ? 'CT' : 'GB';
+  const n = get('SELECT MAX(CAST(SUBSTR(code, 3) AS INTEGER)) AS n FROM parts WHERE code GLOB ?', `${prefix}[0-9]*`).n || 0;
+  return `${prefix}${String(n + 1).padStart(4, '0')}`;
+}
+
+function partBody(b, kind) {
   return [
-    str(b.code, 'Mã vật tư', { required: true, max: 100 }),
+    str(b.code, 'Mã vật tư', { max: 100 }) || nextCode(kind),
     str(b.name, 'Tên vật tư', { required: true }),
     str(b.unit, 'ĐVT', { max: 30 }),
     num(b.price, 'Đơn giá', { min: 0 }),
     num(b.min_stock, 'Tồn tối thiểu', { min: 0 }),
     str(b.note, 'Ghi chú'),
+    str(b.car_type, 'Loại xe', { max: 50 }),
   ];
 }
 
 partsRouter.post('/', allow('owner', 'accountant'), (req, res) => {
-  const v = partBody(req.body);
+  const kind = req.body.kind === 'labor' ? 'labor' : 'part';
+  const v = partBody(req.body, kind);
   if (get('SELECT id FROM parts WHERE code = ?', v[0])) throw new HttpError(400, `Mã vật tư ${v[0]} đã tồn tại`);
-  const r = run('INSERT INTO parts (code, name, unit, price, min_stock, note) VALUES (?, ?, ?, ?, ?, ?)', ...v);
+  const r = run('INSERT INTO parts (code, name, unit, price, min_stock, note, car_type, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ...v, kind);
   res.status(201).json({ id: Number(r.lastInsertRowid) });
 });
 
 partsRouter.put('/:id', allow('owner', 'accountant'), (req, res) => {
   const id = idParam(req.params.id);
-  const v = partBody(req.body);
+  const v = partBody(req.body, get('SELECT kind FROM parts WHERE id = ?', id)?.kind);
   const dup = get('SELECT id FROM parts WHERE code = ? AND id <> ?', v[0], id);
   if (dup) throw new HttpError(400, `Mã vật tư ${v[0]} đã tồn tại`);
-  const r = run('UPDATE parts SET code=?, name=?, unit=?, price=?, min_stock=?, note=? WHERE id=?', ...v, id);
+  const r = run('UPDATE parts SET code=?, name=?, unit=?, price=?, min_stock=?, note=?, car_type=? WHERE id=?', ...v, id);
   if (!r.changes) throw new HttpError(404, 'Không tìm thấy vật tư');
   res.json({ ok: true });
+});
+
+// Sua nhanh gia / loai xe ngay tren bang danh muc
+partsRouter.patch('/:id', allow('owner', 'accountant'), (req, res) => {
+  const id = idParam(req.params.id);
+  const p = get('SELECT price, car_type FROM parts WHERE id = ?', id);
+  if (!p) throw new HttpError(404, 'Không tìm thấy vật tư');
+  const price = req.body.price === undefined ? p.price : num(req.body.price, 'Đơn giá', { min: 0, required: true });
+  const carType = req.body.car_type === undefined ? p.car_type : str(req.body.car_type, 'Loại xe', { max: 50 });
+  run('UPDATE parts SET price = ?, car_type = ? WHERE id = ?', price, carType, id);
+  res.json({ price, car_type: carType });
 });
 
 partsRouter.delete('/:id', allow('owner', 'accountant'), (req, res) => {
@@ -65,7 +85,8 @@ partnersRouter.get('/', (req, res) => {
   const kind = req.query.kind;
   const rows = all(
     `SELECT p.*,
-       COALESCE((SELECT SUM(debit - credit) FROM ledger WHERE partner_id = p.id), 0) AS balance
+       COALESCE((SELECT SUM(debit - credit) FROM ledger WHERE partner_id = p.id), 0) AS balance,
+       (SELECT COUNT(*) FROM vehicles WHERE partner_id = p.id) AS vehicles
      FROM partners p
      WHERE (p.name LIKE ? OR p.phone LIKE ?)
      ORDER BY p.name LIMIT 2000`, q, q,
@@ -87,6 +108,10 @@ function partnerBody(b) {
   ];
 }
 
+function notWalkIn(id) {
+  if (get('SELECT walk_in FROM partners WHERE id = ?', id)?.walk_in) throw new HttpError(400, '"Khách lẻ" là mục có sẵn của phần mềm, không sửa hay xóa được');
+}
+
 partnersRouter.post('/', (req, res) => {
   const v = partnerBody(req.body);
   if (get('SELECT id FROM partners WHERE name = ?', v[0])) throw new HttpError(400, `"${v[0]}" đã tồn tại`);
@@ -96,6 +121,7 @@ partnersRouter.post('/', (req, res) => {
 
 partnersRouter.put('/:id', (req, res) => {
   const id = idParam(req.params.id);
+  notWalkIn(id);
   const v = partnerBody(req.body);
   if (get('SELECT id FROM partners WHERE name = ? AND id <> ?', v[0], id)) throw new HttpError(400, `"${v[0]}" đã tồn tại`);
   const r = run('UPDATE partners SET name=?, kind=?, phone=?, address=?, note=? WHERE id=?', ...v, id);
@@ -105,6 +131,7 @@ partnersRouter.put('/:id', (req, res) => {
 
 partnersRouter.delete('/:id', allow('owner', 'accountant'), (req, res) => {
   const id = idParam(req.params.id);
+  notWalkIn(id);
   const used = get(
     `SELECT (SELECT COUNT(*) FROM stock_moves WHERE partner_id=?) + (SELECT COUNT(*) FROM ledger WHERE partner_id=?)
           + (SELECT COUNT(*) FROM repair_orders WHERE customer_id=?) AS n`, id, id, id,

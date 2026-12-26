@@ -1,0 +1,40 @@
+PHẦN MỀM QUẢN LÝ GARA — HƯỚNG DẪN CHẠY (không cần cài đặt)
+
+1. Giải nén file GaraOto.zip vào một chỗ cố định, ví dụ  D:\GaraOto
+   (đừng chạy thẳng trong file zip, đừng để trong thư mục Downloads tạm).
+
+2. Bấm đúp file  "Mo Gara.vbs"
+   -> phần mềm tự chạy ngầm và mở thành CỬA SỔ RIÊNG như một ứng dụng (không có thanh địa chỉ).
+   Lần đầu Windows có thể hỏi về tường lửa (Firewall): bấm "Allow / Cho phép".
+
+   Lần chạy đầu tự tạo biểu tượng "Gara O to" (chữ G xanh) ngoài Desktop — từ sau chỉ cần bấm vào đó.
+   Ghim xuống thanh Taskbar: chuột phải biểu tượng trên Desktop -> Show more options -> Pin to taskbar.
+
+3. Đăng nhập bằng tài khoản đã có (như trên máy cũ).
+   Nếu là bản trống (không kèm dữ liệu): chu / ketoan / nhanvien, mật khẩu 123456 — nhớ đổi mật khẩu.
+
+4. Tắt phần mềm: bấm đúp "Tat Gara.bat" (đóng cửa sổ thì phần mềm vẫn chạy ngầm, bấm biểu tượng là mở lại ngay).
+
+5. DÙNG TỪ XA QUA INTERNET (người khác không cần cùng WiFi)
+   TRƯỚC HẾT: vào mục Người dùng đổi mật khẩu tất cả tài khoản, KHÔNG để 123456.
+   Máy chạy Gara phải bật, không để Sleep.
+
+   a) Link tạm, miễn phí, không cần tên miền:
+      bấm đúp "Mo link Internet.vbs" -> hiện link dạng https://xxxx.trycloudflare.com
+      (đã copy sẵn, Ctrl+V gửi qua Zalo). Link ĐỔI mỗi lần tắt/bật lại.
+      Tắt link: "Tat Gara.bat".
+
+   b) Link cố định bằng tên miền riêng (vd https://gara.tenmien.com):
+      - Đưa tên miền vào Cloudflare (dash.cloudflare.com, gói Free, đổi nameserver ở nơi mua tên miền).
+      - Zero Trust -> Networks -> Tunnels -> Create a tunnel -> Cloudflared -> đặt tên "gara"
+        -> chọn Windows -> copy dòng lệnh "cloudflared.exe service install eyJ...".
+      - Bấm đúp "Cai ten mien Cloudflare.bat" -> chọn 1 -> dán dòng lệnh vừa copy -> Enter.
+      - Quay lại trang Cloudflare, tab Public Hostname: chọn tên miền, Service = HTTP, URL = localhost:3001 -> Save.
+      Đường hầm tự chạy mỗi khi bật máy. Gỡ: chạy lại file .bat, chọn 2.
+
+LƯU Ý
+- Các chức năng "Ghi vào sổ Excel / file tồn kho" cần máy có cài Microsoft Excel.
+  Xuất file Word biên bản thì không cần cài Word (chỉ cần để mở file).
+- Dữ liệu nằm trong thư mục  server\data  (file gara.db). Muốn sao lưu: tắt phần mềm rồi copy thư mục này.
+- Mỗi máy chạy một bản riêng thì dữ liệu cũng riêng — sửa ở máy này không tự sang máy kia.
+- Không mở được? Xem lỗi trong file  server\data\server.log

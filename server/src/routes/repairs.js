@@ -1,18 +1,23 @@
 import { Router } from 'express';
 import { all, get, run, tx } from '../db.js';
 import { HttpError, allow, requireAuth } from '../auth.js';
-import { idParam, isoDate, moneyWords, num, str, today } from '../util.js';
+import { idParam, isoDate, moneyWords, normPlate, num, str, today } from '../util.js';
 import { createCash } from './cash.js';
+import { upsertVehicle } from './fleet.js';
 import { getSettings } from '../settings.js';
-import { invoiceWorkbook } from '../excel/invoice.js';
+import { INVOICE_SHEETS, invoiceWorkbook } from '../excel/invoice.js';
+import { updateExcelFile } from '../excel/office.js';
 
 /*
  * Quy trinh phieu sua chua:
- *   open      Tho/nhan vien dang lap phieu, chon phu tung        (moi nguoi sua duoc)
+ *   Chu gara/ke toan: tu lap phieu -> "Hoan tat" (POST /:id/complete) chuyen thang sang done
+ *   (xuat kho + ghi cong no ngay, thay tong tien/da thu/con no luon). Cac buoc duoi chi con
+ *   dung khi nhan vien tu lap phieu va gui len.
+ *   open      Dang lap phieu, chon phu tung                       (moi nguoi sua duoc)
  *   pending   Da gui duyet, cho CHU GARA duyet                   (chu/ke toan con sua gia duoc)
  *   approved  Chu da duyet, cho KE TOAN kiem ton kho & xuat kho
  *   done      Ke toan da xuat kho + ghi cong no
- *   rejected  Chu tra lai (co ly do) -> tho sua roi gui duyet lai
+ *   rejected  Chu tra lai (co ly do)npm -> tho sua roi gui duyet lai
  *   cancelled Da huy
  */
 export const repairsRouter = Router();
@@ -22,18 +27,20 @@ const STATUSES = ['open', 'pending', 'approved', 'rejected', 'done', 'cancelled'
 const now = () => new Date().toLocaleString('sv-SE').slice(0, 19); // YYYY-MM-DD HH:mm:ss gio may
 const isMgr = (u) => u.role === 'owner' || u.role === 'accountant';
 
+// null = phu tung chi co trong bang gia, chua tung nhap kho -> khong theo doi ton
 function stockOf(partId) {
   return get(
-    "SELECT COALESCE(SUM(CASE WHEN type='IN' THEN qty ELSE -qty END), 0) AS v FROM stock_moves WHERE part_id = ?", partId,
+    "SELECT SUM(CASE WHEN type='IN' THEN qty ELSE -qty END) AS v FROM real_stock WHERE part_id = ?", partId,
   ).v;
 }
 
 function loadOrder(id) {
   const o = get(
-    `SELECT ro.*, pa.name AS customer_name, pa.phone AS customer_phone,
-       u.full_name AS assigned_name, c.full_name AS created_name,
+    `SELECT ro.*, pa.name AS customer_name, pa.walk_in, pa.phone AS customer_phone,
+       COALESCE(m.name, u.full_name) AS assigned_name, c.full_name AS created_name,
        a.full_name AS approved_name, d.full_name AS completed_name
      FROM repair_orders ro JOIN partners pa ON pa.id = ro.customer_id
+     LEFT JOIN mechanics m ON m.id = ro.mechanic_id
      LEFT JOIN users u ON u.id = ro.assigned_to
      LEFT JOIN users c ON c.id = ro.created_by
      LEFT JOIN users a ON a.id = ro.approved_by
@@ -47,7 +54,9 @@ function loadOrder(id) {
   );
   // Ton kho hien tai cua tung phu tung (de thoi/ke toan kiem tra). Phieu da xuat thi ton da tru roi.
   for (const it of o.items) if (it.part_id) it.stock = stockOf(it.part_id);
-  o.total = o.items.reduce((s, i) => s + i.qty * i.unit_price, 0);
+  o.subtotal = o.items.reduce((s, i) => s + i.qty * i.unit_price, 0);
+  o.vat = Math.round((o.subtotal * o.vat_rate) / 100);
+  o.total = o.subtotal + o.vat; // so tien khach phai tra, da gom thue GTGT
   // Cac lan thu tien cua phieu (tu so quy)
   o.payments = all(
     `SELECT ce.id, ce.code, ce.entry_date, ce.amount, ce.method, ce.description, u.full_name AS created_name
@@ -69,11 +78,12 @@ repairsRouter.get('/', (req, res) => {
   const status = STATUSES.includes(req.query.status) ? req.query.status : null;
   res.json(all(
     `SELECT ro.id, ro.code, ro.plate, ro.car_model, ro.status, ro.received_at, ro.submitted_at, ro.completed_at,
-       pa.name AS customer_name, u.full_name AS assigned_name, c.full_name AS created_name,
-       COALESCE((SELECT SUM(qty * unit_price) FROM repair_items WHERE order_id = ro.id), 0) AS total,
+       pa.name AS customer_name, COALESCE(m.name, u.full_name) AS assigned_name, c.full_name AS created_name,
+       COALESCE((SELECT SUM(qty * unit_price) + ROUND(SUM(qty * unit_price) * ro.vat_rate / 100) FROM repair_items WHERE order_id = ro.id), 0) AS total,
        (SELECT COUNT(*) FROM repair_items WHERE order_id = ro.id AND kind = 'part') AS part_lines,
        COALESCE((SELECT SUM(amount) FROM cash_entries WHERE repair_order_id = ro.id AND type = 'IN'), 0) AS paid
      FROM repair_orders ro JOIN partners pa ON pa.id = ro.customer_id
+     LEFT JOIN mechanics m ON m.id = ro.mechanic_id
      LEFT JOIN users u ON u.id = ro.assigned_to
      LEFT JOIN users c ON c.id = ro.created_by
      WHERE (ro.code LIKE ? OR ro.plate LIKE ? OR pa.name LIKE ? OR ro.car_model LIKE ?)
@@ -100,8 +110,22 @@ repairsRouter.get('/:id/invoice.xlsx', async (req, res) => {
   const buf = await invoiceWorkbook(inv);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition',
-    `attachment; filename="invoice.xlsx"; filename*=UTF-8''${encodeURIComponent(`Hoa don ${inv.code}.xlsx`)}`);
+    `attachment; filename="invoice.xlsx"; filename*=UTF-8''${encodeURIComponent(`Phiếu sửa chữa ${inv.code}${inv.plate ? ' ' + inv.plate : ''}.xlsx`)}`);
   res.send(Buffer.from(buf));
+});
+
+// Ghi phieu vao file so phieu sua chua (cai trong Thong tin gara) thay vi tai file moi: moi phieu 2 sheet (CÓ V, KHÔNG V)
+repairsRouter.post('/:id/to-file', allow('owner', 'accountant'), async (req, res) => {
+  const inv = invoiceData(idParam(req.params.id));
+  const book = inv.garage.invoice_book_path;
+  if (!book) throw new HttpError(400, 'Chưa cài đường dẫn file phiếu sửa chữa (Thông tin gara)');
+  const base = `${inv.code}${inv.plate ? ' ' + inv.plate.replace(/ - /g, '-') : ''}`.replace(/[\\/?*[\]:]/g, '-');
+  const sheetNames = INVOICE_SHEETS.map((s) => `${base.slice(0, 30 - s.length)} ${s}`); // ten sheet toi da 31 ky tu
+  const r = await updateExcelFile(
+    { action: 'invoice', path: book, sheetNames },
+    { tempFile: Buffer.from(await invoiceWorkbook(inv)) },
+  );
+  res.json({ ...r, path: book });
 });
 
 // ----- Thu tien cua phieu: ghi so quy (thu) + phat sinh Co cong no khach -----
@@ -128,6 +152,13 @@ function nextCode() {
   return `SC${ym}-${String(n).padStart(3, '0')}`;
 }
 
+function mechanicParam(v) {
+  if (!v) return null;
+  const id = idParam(v);
+  if (!get('SELECT id FROM mechanics WHERE id = ?', id)) throw new HttpError(400, 'Thợ phụ trách không tồn tại');
+  return id;
+}
+
 function orderBody(b) {
   const customerId = idParam(b.customer_id);
   if (!get('SELECT id FROM partners WHERE id = ?', customerId)) throw new HttpError(400, 'Khách hàng không tồn tại');
@@ -136,7 +167,7 @@ function orderBody(b) {
     let partId = null;
     let description = str(it.description, `Dòng ${i + 1}: nội dung`);
     if (kind === 'part') {
-      const p = get('SELECT id, name FROM parts WHERE id = ?', idParam(it.part_id));
+      const p = get("SELECT id, name FROM parts WHERE id = ? AND kind = 'part'", idParam(it.part_id));
       if (!p) throw new HttpError(400, `Dòng ${i + 1}: phụ tùng không tồn tại`);
       partId = p.id;
       description ||= p.name;
@@ -145,15 +176,17 @@ function orderBody(b) {
       kind, part_id: partId, description,
       qty: num(it.qty, `Dòng ${i + 1}: số lượng`, { min: 0.0001, required: true }),
       unit_price: num(it.unit_price, `Dòng ${i + 1}: đơn giá`, { min: 0 }),
+      note: str(it.note, `Dòng ${i + 1}: ghi chú`, { max: 200 }),
     };
   });
   return {
     customer_id: customerId,
-    plate: str(b.plate, 'Biển số', { max: 30 }).toUpperCase(),
+    plate: normPlate(str(b.plate, 'Biển số', { max: 30 })),
     car_model: str(b.car_model, 'Loại xe', { max: 100 }),
     odometer: str(b.odometer, 'Số km', { max: 30 }),
     received_at: isoDate(b.received_at, 'Ngày nhận xe') || today(),
     assigned_to: b.assigned_to ? idParam(b.assigned_to) : null,
+    mechanic_id: mechanicParam(b.mechanic_id),
     note: str(b.note, 'Ghi chú', { max: 2000 }),
     items,
   };
@@ -163,24 +196,25 @@ function saveItems(orderId, items) {
   run('DELETE FROM repair_items WHERE order_id = ?', orderId);
   for (const it of items) {
     run(
-      'INSERT INTO repair_items (order_id, kind, part_id, description, qty, unit_price) VALUES (?, ?, ?, ?, ?, ?)',
-      orderId, it.kind, it.part_id, it.description, it.qty, it.unit_price,
+      'INSERT INTO repair_items (order_id, kind, part_id, description, qty, unit_price, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      orderId, it.kind, it.part_id, it.description, it.qty, it.unit_price, it.note,
     );
   }
 }
 
 function saveOrder(id, o) {
   run(
-    `UPDATE repair_orders SET customer_id=?, plate=?, car_model=?, odometer=?, received_at=?, assigned_to=?, note=? WHERE id=?`,
-    o.customer_id, o.plate, o.car_model, o.odometer, o.received_at, o.assigned_to, o.note, id,
+    `UPDATE repair_orders SET customer_id=?, plate=?, car_model=?, odometer=?, received_at=?, assigned_to=?, mechanic_id=?, note=? WHERE id=?`,
+    o.customer_id, o.plate, o.car_model, o.odometer, o.received_at, o.assigned_to, o.mechanic_id, o.note, id,
   );
   saveItems(id, o.items);
+  upsertVehicle(o.customer_id, o.plate, o.car_model);
 }
 
 /** Ai duoc sua phieu o trang thai nao */
 function assertEditable(order, user) {
   if (order.status === 'open' || order.status === 'rejected') return;
-  if (order.status === 'pending' && isMgr(user)) return; // chu/ke toan chinh gia truoc khi duyet
+  if ((order.status === 'pending' || order.status === 'approved') && isMgr(user)) return; // chu/ke toan sua truc tiep
   const msg = {
     pending: 'Phiếu đang chờ chủ gara duyệt, không thể sửa',
     approved: 'Phiếu đã được duyệt, không thể sửa',
@@ -203,13 +237,14 @@ repairsRouter.post('/', (req, res) => {
   if (submit && !o.items.length) throw new HttpError(400, 'Phiếu chưa có hạng mục nào');
   const id = tx(() => {
     const r = run(
-      `INSERT INTO repair_orders (code, customer_id, plate, car_model, odometer, status, received_at, submitted_at, assigned_to, note, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO repair_orders (code, customer_id, plate, car_model, odometer, status, received_at, submitted_at, assigned_to, mechanic_id, note, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       nextCode(), o.customer_id, o.plate, o.car_model, o.odometer, submit ? 'pending' : 'open', o.received_at,
-      submit ? now() : null, o.assigned_to, o.note, req.user.id,
+      submit ? now() : null, o.assigned_to, o.mechanic_id, o.note, req.user.id,
     );
     const id = Number(r.lastInsertRowid);
     saveItems(id, o.items);
+    upsertVehicle(o.customer_id, o.plate, o.car_model);
     return id;
   });
   res.status(201).json(loadOrder(id));
@@ -253,17 +288,24 @@ repairsRouter.post('/:id/reject', allow('owner'), (req, res) => {
   res.json(loadOrder(id));
 });
 
-// ----- Ke toan kiem ton kho, xuat kho + ghi cong no -----
+// ----- Chu gara/ke toan hoan tat phieu: xuat kho + ghi cong no ngay (khong can qua buoc duyet) -----
+const FINALIZABLE = ['open', 'rejected', 'pending', 'approved'];
 repairsRouter.post('/:id/complete', allow('owner', 'accountant'), (req, res) => {
   const id = idParam(req.params.id);
+  if (!FINALIZABLE.includes(loadOrder(id).status)) throw new HttpError(400, 'Phiếu đã hoàn thành hoặc đã hủy');
+  // Luu noi dung moi nhat cua phieu (neu gui kem) truoc khi xuat kho
+  if (req.body?.customer_id) {
+    const body = orderBody(req.body);
+    tx(() => saveOrder(id, body));
+  }
   const o = loadOrder(id);
-  if (o.status !== 'approved') throw new HttpError(400, 'Chỉ xuất kho được phiếu đã được chủ gara duyệt');
+  if (!o.items.length) throw new HttpError(400, 'Phiếu chưa có hạng mục nào');
   const date = isoDate(req.body?.completed_at, 'Ngày xuất kho') || today();
 
   // Gop so luong theo phu tung de kiem tra ton
   const need = new Map();
   for (const it of o.items) if (it.kind === 'part') need.set(it.part_id, (need.get(it.part_id) || 0) + it.qty);
-  const short = [...need].map(([pid, q]) => ({ pid, q, stock: stockOf(pid) })).filter((x) => x.stock < x.q);
+  const short = [...need].map(([pid, q]) => ({ pid, q, stock: stockOf(pid) })).filter((x) => x.stock !== null && x.stock < x.q);
   if (short.length && !req.body?.force) {
     const names = short.map((x) => {
       const it = o.items.find((i) => i.part_id === x.pid);
@@ -288,12 +330,21 @@ repairsRouter.post('/:id/complete', allow('owner', 'accountant'), (req, res) => 
         it.qty, it.unit_price, it.qty * it.unit_price, id, req.user.id,
       );
     }
-    setStatus(id, ['approved'], 'done', ', completed_at = ?, completed_by = ?', date, req.user.id);
+    if (o.vat > 0) {
+      run(
+        `INSERT INTO ledger (partner_id, entry_date, description, qty, unit_price, debit, source, repair_order_id, created_by)
+         VALUES (?, ?, ?, 1, ?, ?, 'repair', ?, ?)`,
+        o.customer_id, date, `[${o.code}${o.plate ? ' ' + o.plate : ''}] Thuế GTGT ${o.vat_rate}%`, o.vat, o.vat, id, req.user.id,
+      );
+    }
+    setStatus(id, FINALIZABLE, 'done',
+      ", completed_at = ?, completed_by = ?, reject_reason = '', approved_by = COALESCE(approved_by, ?), approved_at = COALESCE(approved_at, ?)",
+      date, req.user.id, req.user.id, now());
   });
   res.json(loadOrder(id));
 });
 
-// Mo lai phieu da xuat kho: hoan kho + xoa cong no, quay ve "da duyet"
+// Mo lai phieu da xuat kho: hoan kho + xoa cong no, quay ve "dang lap" de sua tiep
 repairsRouter.post('/:id/reopen', allow('owner', 'accountant'), (req, res) => {
   const id = idParam(req.params.id);
   const o = loadOrder(id);
@@ -301,8 +352,7 @@ repairsRouter.post('/:id/reopen', allow('owner', 'accountant'), (req, res) => {
   tx(() => {
     run('DELETE FROM ledger WHERE repair_order_id = ?', id);
     run('DELETE FROM stock_moves WHERE repair_order_id = ?', id);
-    const to = o.status === 'done' ? 'approved' : 'open';
-    run('UPDATE repair_orders SET status=?, completed_at=NULL, completed_by=NULL WHERE id=?', to, id);
+    run('UPDATE repair_orders SET status=?, completed_at=NULL, completed_by=NULL, vat_rate=8 WHERE id=?', 'open', id);
   });
   res.json(loadOrder(id));
 });

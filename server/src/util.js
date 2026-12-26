@@ -38,6 +38,16 @@ export function idParam(v) {
   return n;
 }
 
+/** Khoa so khop bien so: "14b - 04505" / "14B-04505" -> "14B04505" */
+export const plateKey = (s) => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+
+/** Chuan hoa cach viet bien so theo kieu gara dang dung: "14b-04505" -> "14B - 04505" */
+export function normPlate(s) {
+  const t = String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const m = t.match(/^(\d{2}[A-Z]{1,2}\d?)\s*[-.]?\s*(\d{3}\.?\d{2}|\d{4,5})$/);
+  return m ? `${m[1]} - ${m[2]}` : t;
+}
+
 /** Khoang thoi gian mac dinh: dau thang hien tai -> hom nay */
 export function range(q) {
   const now = new Date();
